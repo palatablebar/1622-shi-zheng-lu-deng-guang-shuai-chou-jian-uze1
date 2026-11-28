@@ -67,3 +67,27 @@ def test_import_and_json_pagination(source_bytes,tmp_path):
         key=cases['items'][1]['key']
         assert web.get(f'/api/decisions/{key}').json()==cases['items'][1]
         assert web.get('/api/decisions/missing').status_code==404
+
+
+def test_revision_endpoint_replans_without_moving_windows(tmp_path):
+    with TestClient(application(feed(),tmp_path)) as web:
+        waiting=next(item for item in web.get('/api/decisions').json()['items']
+                     if item['status']=='wait')
+        body={'retests':[{'key':waiting['key'],'revised_lower':1.0,'evidence_day':130}],
+              'mobile_units':1}
+        reply=web.post('/api/revision',json=body).json()
+        result=reply['result']
+        verdict=next(item for item in result['verdicts'] if item['key']==waiting['key'])
+        assert verdict['action']=='mobile_book' and verdict['start'] is not None
+        assert result['mobile_used']==1 and result['mobile_left']==0
+        # 未受影响的已发窗口保持不变。
+        kept=next(item for item in result['verdicts'] if item['action'] in ('retain','backcheck'))
+        assert kept['replaced_key'] is None
+        # 相同复测重算幂等。
+        again=web.post('/api/revision',json=body).json()['result']
+        assert again==result
+        # 清单外复测与非法字段被拒。
+        assert web.post('/api/revision',
+                        json={'retests':[{'key':'GHOST','evidence_day':1}]}).status_code==422
+        assert web.post('/api/revision',
+                        json={'retests':[{'key':'X','evidence_day':1,'bogus':1}]}).status_code==422

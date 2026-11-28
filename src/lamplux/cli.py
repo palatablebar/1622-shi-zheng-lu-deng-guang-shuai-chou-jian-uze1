@@ -1,5 +1,5 @@
 from argparse import ArgumentParser
-from json import dumps
+from json import dumps, loads
 from pathlib import Path
 import sys
 
@@ -7,6 +7,8 @@ from .settings import DEFAULT_BUDGET, SAMPLE_NAME, TITLE
 from .maintenance_cutoffs.contracts import Windows
 from .lamp_inventory.service import inspect_path, isolation_counts
 from .survey_segments.contracts import Scenario
+from .shift_revision.contracts import ShiftContext
+from .shift_revision.service import revise_shift
 from .lighting_ledger.service import history, latest, manifest, publish
 from .process import load_path, preview
 from .comparison import inspect_tradeoff
@@ -37,6 +39,13 @@ def parser() -> ArgumentParser:
     comparison.add_argument('--to-budget',type=int,required=True)
     comparison.add_argument('--reserve',type=int,default=0)
     comparison.add_argument('--region')
+    revision = commands.add_parser('revision',help='对当班清单应用迟到复测并增量重裁')
+    revision.add_argument('--retests',type=Path,required=True,help='复测记录 JSON 文件')
+    revision.add_argument('--mobile',type=int,default=1)
+    revision.add_argument('--started',default='',help='逗号分隔的已开工杆位')
+    revision.add_argument('--start',type=int,default=360)
+    revision.add_argument('--stop',type=int,default=1005)
+    revision.add_argument('--gap-buffer',type=int,default=10)
     ledger = commands.add_parser('ledger',help='读取已发布版本')
     ledger.add_argument('--latest',action='store_true')
     return cli
@@ -60,6 +69,15 @@ def run(argv=None) -> int:
             original = Scenario(args.from_budget,args.reserve,args.region)
             proposed = Scenario(args.to_budget,args.reserve,args.region)
             print(as_json(inspect_tradeoff(load_path(args.source),original,proposed)))
+            return 0
+        if args.command=='revision':
+            payload = loads(args.retests.read_text(encoding='utf-8'))
+            rows = payload['retests'] if isinstance(payload,dict) else payload
+            baseline = preview(load_path(args.source),Scenario(DEFAULT_BUDGET),Windows())
+            context = ShiftContext(args.start,args.stop,args.mobile,args.gap_buffer)
+            started = frozenset(token.strip() for token in args.started.split(',') if token.strip())
+            report = revise_shift(baseline.payload['decisions'],rows,context,started)
+            print(as_json({'id':baseline.identifier,'result':report.as_dict()}))
             return 0
         scenario = Scenario(args.budget,args.reserve,args.region,args.start,args.stop)
         result = preview(load_path(args.source),scenario,Windows(asof=args.asof))

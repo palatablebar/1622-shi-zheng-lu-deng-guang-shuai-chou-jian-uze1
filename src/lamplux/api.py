@@ -13,8 +13,29 @@ from .lamp_inventory.service import MAX_BYTES, inspect_feed, isolation_counts
 from .survey_segments.contracts import Disposition, Scenario
 from .lighting_ledger.contracts import PublicationBlocked, StalePublication
 from .lighting_ledger.service import from_archive, history, latest, manifest, publish
+from .shift_revision.contracts import ShiftContext
+from .shift_revision.service import revise_shift
 from .process import load_path, preview
 from .comparison import inspect_tradeoff
+
+
+class RetestRow(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    key: str = Field(min_length=1, max_length=48)
+    revised_lower: float | None = Field(default=None, ge=0)
+    evidence_day: int = Field(ge=0, le=50000, strict=True)
+    note: str = Field(default='', max_length=120)
+
+
+class ShiftRevision(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    retests: list[RetestRow] = Field(min_length=1, max_length=2000)
+    started_keys: list[str] = Field(default_factory=list, max_length=2000)
+    mobile_units: int = Field(default=1, ge=0, le=10000, strict=True)
+    protection_by_key: dict[str, int] = Field(default_factory=dict, max_length=2000)
+    start: int = Field(360, ge=0, le=1439, strict=True)
+    stop: int = Field(1005, gt=0, le=1440, strict=True)
+    gap_buffer: int = Field(10, ge=0, le=240, strict=True)
 
 
 class WhatIf(BaseModel):
@@ -104,6 +125,21 @@ def application(feed: Path | None = None, directory: Path | None = None) -> Fast
             return inspect_tradeoff(app.state.content,body.baseline.scenario(),body.proposal.scenario())
         except ValueError as error:
             raise HTTPException(422,str(error)) from error
+
+    @app.post('/api/revision',tags=['复测重裁'])
+    def shift_revision(body: ShiftRevision):
+        if body.start >= body.stop:
+            raise HTTPException(422,'服务窗口起止不合法')
+        decisions = app.state.default.payload['decisions']
+        context = ShiftContext(body.start, body.stop, body.mobile_units, body.gap_buffer)
+        try:
+            report = revise_shift(
+                decisions, [row.model_dump() for row in body.retests], context,
+                frozenset(body.started_keys), dict(body.protection_by_key))
+        except ValueError as error:
+            raise HTTPException(422,str(error)) from error
+        return {'id':app.state.default.identifier,'revision_basis':'当班清单增量重裁，不重跑整批排班',
+                'result':report.as_dict()}
 
     @app.get('/api/briefing',tags=['处置单'])
     def briefing():

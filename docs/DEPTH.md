@@ -14,6 +14,7 @@ AI/ML / 传统ML · 中型
 | M6 | `pole_population` | 识别缺测、未建档与分布变动 | `src/lamplux/pole_population/contracts.py` `src/lamplux/pole_population/distribution.py` `src/lamplux/pole_population/service.py` | `tests/test_pole_population.py` |
 | M7 | `survey_segments` | 按业务规则锁定和分派资源 | `src/lamplux/survey_segments/contracts.py` `src/lamplux/survey_segments/domain.py` `src/lamplux/survey_segments/service.py` | `tests/test_survey_segments.py` |
 | M8 | `lighting_ledger` | 按版本发布、导出、回查与对账 | `src/lamplux/lighting_ledger/contracts.py` `src/lamplux/lighting_ledger/storage.py` `src/lamplux/lighting_ledger/service.py` | `tests/test_lighting_ledger.py` |
+| M9 | `shift_revision` | 迟到复测对当班清单的增量重裁 | `src/lamplux/shift_revision/contracts.py` `src/lamplux/shift_revision/engine.py` `src/lamplux/shift_revision/service.py` | `tests/test_shift_revision.py` |
 
 ## 高风险边界
 
@@ -29,3 +30,6 @@ AI/ML / 传统ML · 中型
 | TRAP-44 | 未建档片区会拒识，异常流量高时禁止发布 | `src/lamplux/pole_population/service.py` | `tests/test_pole_population.py::test_unseen_blocks_when_majority` |
 | TRAP-53 | 批中相邻样本不改变单条评分 | `src/lamplux/lux_depreciation/service.py` | `tests/test_lux_depreciation.py::test_point_invariance` |
 | TRAP-54 | 账簿参数变化会改变模型摘要并重算 | `src/lamplux/lux_depreciation/service.py` | `tests/test_lux_depreciation.py::test_fitted_signature_tracks_source` |
+| TRAP-61 | 已发窗口不得因复测被无故挪动，已开工只回查 | `src/lamplux/shift_revision/engine.py` | `tests/test_shift_revision.py::test_booked_unstarted_window_is_not_moved` |
+| TRAP-62 | 机动点优先于替换低保护点位，替换须同杆位且可顺延 | `src/lamplux/shift_revision/engine.py` | `tests/test_shift_revision.py::test_replaces_lowest_protection_when_mobile_exhausted` |
+| TRAP-63 | 相同复测重算幂等，与到达顺序无关 | `src/lamplux/shift_revision/engine.py` | `tests/test_shift_revision.py::test_same_retests_recalculate_identically` |
